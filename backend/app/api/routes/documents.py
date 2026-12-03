@@ -1,30 +1,19 @@
-import jwt
 from uuid import uuid4
 from pathlib import Path
 from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, UploadFile, status
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from fastapi.responses import FileResponse
 
+from app.api.deps import user_id
 from app.core.config import settings
 from app.core.db import get_db
 from app.models.document import Document
 from app.models.user import User
 
 router = APIRouter()
-security = HTTPBearer(auto_error=False)
 MAX_BYTES = 20 * 1024 * 1024
 CATEGORIES = {"study", "life", "entertainment", "travel", "motorcycle", "music", "other"}
-
-def _user_id(credentials: HTTPAuthorizationCredentials | None = Depends(security)) -> int:
-    if credentials is None:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="UNAUTHORIZED")
-    try:
-        payload = jwt.decode(credentials.credentials, settings.jwt_secret, algorithms=["HS256"])
-    except jwt.PyJWTError:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="UNAUTHORIZED")
-    return int(payload["sub"])
 
 @router.post("/upload", status_code=status.HTTP_201_CREATED)
 async def upload(
@@ -32,7 +21,7 @@ async def upload(
     category: str = Form(),
     is_public: bool = Form(False),
     summary: str = Form(""),
-    owner_id: int = Depends(_user_id),
+    owner_id: int = Depends(user_id),
     session: AsyncSession = Depends(get_db),
 ):
     if category not in CATEGORIES:
@@ -66,7 +55,7 @@ async def upload(
     return {"id": doc.id, "filename": doc.filename, "is_public": doc.is_public, "category": doc.category, "summary": doc.summary}
 
 @router.get("/files")
-async def files(owner_id: int = Depends(_user_id), session: AsyncSession = Depends(get_db)):
+async def files(owner_id: int = Depends(user_id), session: AsyncSession = Depends(get_db)):
     result = await session.execute(
         select(Document).where(Document.owner_id == owner_id).order_by(Document.created_at.desc()))
     rows = result.scalars().all()
@@ -105,7 +94,7 @@ async def public_file(file_id: int, session: AsyncSession = Depends(get_db)):
     return FileResponse(path, filename=row.filename)
 
 @router.delete("/files/{file_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete(file_id: int, owner_id: int = Depends(_user_id), session: AsyncSession = Depends(get_db)):
+async def delete(file_id: int, owner_id: int = Depends(user_id), session: AsyncSession = Depends(get_db)):
     result = await session.execute(select(Document).where(Document.id == file_id))
     row = result.scalar_one_or_none()
     if row is None:
@@ -118,7 +107,7 @@ async def delete(file_id: int, owner_id: int = Depends(_user_id), session: Async
     (Path(settings.upload_dir) / stored_name).unlink(missing_ok=True)
 
 @router.get("/files/{file_id}")
-async def read_file(file_id: int, owner_id: int = Depends(_user_id), session: AsyncSession = Depends(get_db)):
+async def read_file(file_id: int, owner_id: int = Depends(user_id), session: AsyncSession = Depends(get_db)):
     result = await session.execute(select(Document).where(Document.id == file_id))
     row = result.scalar_one_or_none()
     if row is None:
@@ -136,7 +125,7 @@ async def update(
     category: str = Body(),
     is_public: bool = Body(),
     summary: str = Body(""),
-    owner_id: int = Depends(_user_id),
+    owner_id: int = Depends(user_id),
     session: AsyncSession = Depends(get_db),
 ):
     if category not in CATEGORIES:

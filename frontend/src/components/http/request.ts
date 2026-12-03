@@ -1,6 +1,5 @@
 import axios from 'axios'
 
-import { getToken } from '@/components/auth'
 import { errorDetail, noticeText } from '@/components/i18n'
 import { showNotice } from '@/components/notice'
 
@@ -11,15 +10,14 @@ type Options = RequestInit & { key?: string }
 export async function request<T>(path: string, options?: Options): Promise<T> {
   const { key, headers, ...init } = options ?? {}
   const method = (init.method ?? 'GET').toUpperCase()
-  const token = getToken()
   let res: Response
   try {
     res = await fetch(`${BASE_URL}${path}`, {
       ...init,
       method,
+      credentials: 'include',
       headers: {
         'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
         ...headers,
       },
     })
@@ -46,12 +44,9 @@ export async function request<T>(path: string, options?: Options): Promise<T> {
 }
 
 export async function fileBlob(path: string): Promise<Blob> {
-  const token = getToken()
   let res: Response
   try {
-    res = await fetch(`${BASE_URL}${path}`, {
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-    })
+    res = await fetch(`${BASE_URL}${path}`, { credentials: 'include' })
   } catch {
     const text = noticeText(false, 'GET')
     showNotice('error', text)
@@ -66,10 +61,9 @@ export async function fileBlob(path: string): Promise<Blob> {
 }
 
 export async function upload<T>(path: string, body: FormData, onProgress: (loaded: number, total: number) => void, key?: string): Promise<T> {
-  const token = getToken()
   try {
     const res = await axios.post<T>(`${BASE_URL}${path}`, body, {
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      withCredentials: true,
       onUploadProgress: (event) => {
         if (event.total) onProgress(event.loaded, event.total)
       },

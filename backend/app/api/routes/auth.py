@@ -1,12 +1,12 @@
 from datetime import datetime, timedelta, timezone
-from fastapi import APIRouter, Depends, HTTPException, status
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 import jwt
 from pwdlib import PasswordHash
 from pwdlib.hashers.bcrypt import BcryptHasher
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.deps import COOKIE
 from app.core.db import get_db
 from app.models.user import User
 from app.schemas.user import Token, UserCreate, UserRead
@@ -14,7 +14,6 @@ from app.core.config import settings
 
 router = APIRouter()
 password_hash = PasswordHash((BcryptHasher(),))
-security = HTTPBearer(auto_error=False)
 
 @router.post("/register", response_model=UserRead, status_code=status.HTTP_201_CREATED)
 async def register(body: UserCreate, session: AsyncSession = Depends(get_db)) -> User:
@@ -29,7 +28,7 @@ async def register(body: UserCreate, session: AsyncSession = Depends(get_db)) ->
     return user
 
 @router.post("/login", response_model=Token, status_code=status.HTTP_200_OK)
-async def login(body: UserCreate, session: AsyncSession = Depends(get_db)) -> Token:
+async def login(body: UserCreate, response: Response, session: AsyncSession = Depends(get_db)) -> Token:
     result = await session.execute(select(User).where(User.username == body.username))
     user = result.scalar_one_or_none()
     if not user:
@@ -38,13 +37,22 @@ async def login(body: UserCreate, session: AsyncSession = Depends(get_db)) -> To
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="UNAUTHORIZED")
     expires = datetime.now(timezone.utc) + timedelta(minutes=settings.jwt_expire_minutes)
     token = jwt.encode({"sub": str(user.id), "exp": expires}, settings.jwt_secret, algorithm="HS256")
+    response.set_cookie(
+        key=COOKIE,
+        value=token,
+        httponly=True,
+        samesite="lax",
+        max_age=settings.jwt_expire_minutes * 60,
+        path="/",
+    )
     return Token(access_token=token)
 
-# credentials是FastAPI从请求头 Authorization: Bearer <token>里解析出来的结果
 @router.post("/logout")
-async def logout(credentials: HTTPAuthorizationCredentials | None = Depends(security)):
-    if credentials is None or not _vaild(credentials.credentials):
+async def logout(request: Request, response: Response):
+    token = request.cookies.get(COOKIE)
+    if not token or not _vaild(token):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="UNAUTHORIZED")
+    response.delete_cookie(COOKIE, path="/")
     return {"ok": True}
 
 def _vaild(token: str) -> bool:

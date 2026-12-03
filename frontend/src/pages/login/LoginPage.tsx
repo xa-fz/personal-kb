@@ -14,8 +14,8 @@ export function LoginPage({ onRegister, onSuccess }: { onRegister: () => void; o
     const username = String(data.get('username') ?? '')
     const password = String(data.get('password') ?? '')
     try {
-      const body = await loginUser(username, password)
-      setToken(body.access_token, username)
+      await loginUser(username, password)
+      setToken('1', username)
       onSuccess()
     } catch {
       return
