@@ -19,6 +19,7 @@ const actions: Record<string, keyof typeof zhCN> = {
 
 const details: Record<string, keyof typeof zhCN> = {
   'Username already exists': 'username_exists',
+  CHAT_UNAVAILABLE: 'chat_unavailable',
 }
 
 function readLang(): Lang {

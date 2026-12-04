@@ -1,3 +1,4 @@
+import asyncio
 from uuid import uuid4
 from pathlib import Path
 from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, UploadFile, status
@@ -10,10 +11,38 @@ from app.core.config import settings
 from app.core.db import get_db
 from app.models.document import Document
 from app.models.user import User
+from app.rag import index_document
 
 router = APIRouter()
 MAX_BYTES = 20 * 1024 * 1024
 CATEGORIES = {"study", "life", "entertainment", "travel", "motorcycle", "music", "other"}
+
+def _doc_payload(row: Document) -> dict:
+    return {
+        "id": row.id,
+        "filename": row.filename,
+        "is_public": row.is_public,
+        "category": row.category,
+        "summary": row.summary,
+        "vector_status": row.vector_status,
+        "created_at": row.created_at,
+        "updated_at": row.updated_at,
+    }
+
+async def _run_vectorize(row: Document, session: AsyncSession) -> Document:
+    path = Path(settings.upload_dir) / row.stored_name
+    row.vector_status = "processing"
+    await session.commit()
+    try:
+        await asyncio.to_thread(index_document, row.id, path)
+        row.vector_status = "ready"
+    except Exception:
+        row.vector_status = "failed"
+        await session.commit()
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="VECTORIZE_FAILED")
+    await session.commit()
+    await session.refresh(row)
+    return row
 
 @router.post("/upload", status_code=status.HTTP_201_CREATED)
 async def upload(
@@ -21,6 +50,7 @@ async def upload(
     category: str = Form(),
     is_public: bool = Form(False),
     summary: str = Form(""),
+    vectorize: bool = Form(False),
     owner_id: int = Depends(user_id),
     session: AsyncSession = Depends(get_db),
 ):
@@ -44,6 +74,7 @@ async def upload(
         is_public=is_public,
         category=category,
         summary=summary[:1000],
+        vector_status="processing" if vectorize else "none",
     )
     session.add(doc)
     try:
@@ -52,22 +83,16 @@ async def upload(
         path.unlink(missing_ok=True)
         raise
     await session.refresh(doc)
-    return {"id": doc.id, "filename": doc.filename, "is_public": doc.is_public, "category": doc.category, "summary": doc.summary}
+    if vectorize:
+        doc = await _run_vectorize(doc, session)
+    return _doc_payload(doc)
 
 @router.get("/files")
 async def files(owner_id: int = Depends(user_id), session: AsyncSession = Depends(get_db)):
     result = await session.execute(
         select(Document).where(Document.owner_id == owner_id).order_by(Document.created_at.desc()))
     rows = result.scalars().all()
-    return [{
-        "id": row.id,
-        "filename": row.filename,
-        "is_public": row.is_public,
-        "category": row.category,
-        "summary": row.summary,
-        "created_at": row.created_at,
-        "updated_at": row.updated_at
-    } for row in rows]
+    return [_doc_payload(row) for row in rows]
 
 @router.get("/public")
 async def public_files(session: AsyncSession = Depends(get_db)):
@@ -118,6 +143,17 @@ async def read_file(file_id: int, owner_id: int = Depends(user_id), session: Asy
     if not path.is_file():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="FILE_NOT_FOUND")
     return FileResponse(path, filename=row.filename)
+
+@router.post("/files/{file_id}/vectorize")
+async def vectorize_file(file_id: int, owner_id: int = Depends(user_id), session: AsyncSession = Depends(get_db)):
+    result = await session.execute(select(Document).where(Document.id == file_id))
+    row = result.scalar_one_or_none()
+    if row is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="FILE_NOT_FOUND")
+    if row.owner_id != owner_id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="FORBIDDEN")
+    row = await _run_vectorize(row, session)
+    return _doc_payload(row)
 
 @router.patch("/files/{file_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def update(

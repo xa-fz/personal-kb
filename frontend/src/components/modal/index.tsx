@@ -2,7 +2,7 @@ import { useEffect } from 'react'
 
 import { useI18n } from '@/components/i18n'
 
-export function Modal({ title, hint, onClose, wide, children }: { title: string; hint?: string; onClose: () => void; wide?: boolean; children: React.ReactNode }) {
+export function Modal({ title, hint, onClose, wide, large, children }: { title: string; hint?: string; onClose: () => void; wide?: boolean; large?: boolean; children: React.ReactNode }) {
   const { t } = useI18n()
 
   useEffect(() => {
@@ -19,7 +19,7 @@ export function Modal({ title, hint, onClose, wide, children }: { title: string;
         role="dialog"
         aria-modal="true"
         aria-labelledby="modal-title"
-        className={`flex w-full flex-col bg-[#f3efe6] px-6 py-6 text-[#1c1915] ${wide ? 'h-[calc(100vh-3rem)] max-w-[calc(100vw-3rem)]' : 'h-[min(36rem,calc(100vh-3rem))] max-w-md'}`}
+        className={`flex w-full flex-col bg-[#f3efe6] px-6 py-6 text-[#1c1915] ${wide ? 'h-[calc(100vh-3rem)] max-w-[calc(100vw-3rem)]' : large ? 'h-[min(44rem,calc(100vh-4rem))] max-w-4xl' : 'h-[min(36rem,calc(100vh-3rem))] max-w-md'}`}
         onMouseDown={(event) => event.stopPropagation()}
       >
         <div className="flex shrink-0 items-center justify-between gap-4">

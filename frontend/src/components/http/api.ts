@@ -28,9 +28,18 @@ export function listPublicDocuments() {
 }
 
 export function listDocuments() {
-  return request<{ id: number; filename: string; is_public: boolean; category: string; summary: string; created_at: string; updated_at: string }[]>(
-    '/documents/files',
-  )
+  return request<
+    {
+      id: number
+      filename: string
+      is_public: boolean
+      category: string
+      summary: string
+      vector_status: 'none' | 'processing' | 'ready' | 'failed'
+      created_at: string
+      updated_at: string
+    }[]
+  >('/documents/files')
 }
 
 export function documentFile(id: number) {
@@ -45,11 +54,48 @@ export function updateDocument(id: number, category: string, isPublic: boolean, 
   })
 }
 
-export function uploadDocument(file: File, category: string, isPublic: boolean, summary: string, onProgress: (loaded: number, total: number) => void) {
+export function uploadDocument(
+  file: File,
+  category: string,
+  isPublic: boolean,
+  summary: string,
+  vectorize: boolean,
+  onProgress: (loaded: number, total: number) => void,
+) {
   const body = new FormData()
   body.append('file', file)
   body.append('category', category)
   body.append('is_public', isPublic ? 'true' : 'false')
   body.append('summary', summary)
-  return upload<{ id: number; filename: string; is_public: boolean; category: string }>('/documents/upload', body, onProgress, 'upload')
+  body.append('vectorize', vectorize ? 'true' : 'false')
+  return upload<{
+    id: number
+    filename: string
+    is_public: boolean
+    category: string
+    vector_status: 'none' | 'processing' | 'ready' | 'failed'
+  }>('/documents/upload', body, onProgress, 'upload')
+}
+
+export function askLibrary(query: string) {
+  return request<{ answer: string; sources: { filename: string; text: string }[] }>('/chat', {
+    method: 'POST',
+    key: 'chat',
+    silent: true,
+    body: JSON.stringify({ query }),
+  })
+}
+
+export function vectorizeDocument(id: number) {
+  return request<{
+    id: number
+    filename: string
+    is_public: boolean
+    category: string
+    summary: string
+    vector_status: 'none' | 'processing' | 'ready' | 'failed'
+  }>(`/documents/files/${id}/vectorize`, {
+    method: 'POST',
+    key: 'vectorize',
+  })
 }

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 
 import { Empty } from '@/components/empty'
 import { DeleteIcon, FileIcon, FileTypeIcon, UploadIcon } from '@/components/icons'
-import { documentFile, listDocuments, updateDocument, uploadDocument } from '@/components/http/api'
+import { documentFile, listDocuments, updateDocument, uploadDocument, vectorizeDocument } from '@/components/http/api'
 import { noticeText, useI18n } from '@/components/i18n'
 import { fieldClass } from '@/components/LibraryShell'
 import { Modal } from '@/components/modal'
@@ -102,6 +102,7 @@ export function AccountPage({ onHome }: { onHome: () => void }) {
   const [preview, setPreview] = useState<{ filename: string; url: string } | null>(null)
   const [edit, setEdit] = useState<(typeof mine)[number] | null>(null)
   const [progress, setProgress] = useState<number | null>(null)
+  const [vectorizingId, setVectorizingId] = useState<number | null>(null)
   const sending = useRef(false)
   useEffect(() => {
     listDocuments().then(setMine).catch(() => {})
@@ -157,7 +158,7 @@ export function AccountPage({ onHome }: { onHome: () => void }) {
             </div>
             <p className="mt-5 font-serif text-2xl tracking-tight">{item.filename}</p>
             {item.summary && <p className="mt-2 line-clamp-3 text-sm leading-6 text-[#8a8178]">{item.summary}</p>}
-            <div className="mt-auto flex gap-2 pt-6">
+            <div className="mt-auto flex items-center gap-2 pt-6">
               <button
                 type="button"
                 title={t('view')}
@@ -181,6 +182,43 @@ export function AccountPage({ onHome }: { onHome: () => void }) {
               <button type="button" title={t('delete')} aria-label={t('delete')} className="pointer rounded-full p-1.5 hover:bg-[#f3efe6]">
                 <DeleteIcon />
               </button>
+              {item.vector_status === 'ready' ? (
+                <span className="px-1.5 text-xs text-[#6f675f]">{t('vector_ready')}</span>
+              ) : (
+                <button
+                  type="button"
+                  title={vectorizingId === item.id ? t('vector_processing') : t('vectorize')}
+                  aria-label={vectorizingId === item.id ? t('vector_processing') : t('vectorize')}
+                  disabled={vectorizingId === item.id}
+                  className="pointer inline-flex items-center gap-1 rounded-full p-1.5 hover:bg-[#f3efe6] disabled:cursor-wait disabled:opacity-70"
+                  onClick={async () => {
+                    if (vectorizingId !== null) return
+                    setVectorizingId(item.id)
+                    setMine((current) =>
+                      current.map((row) => (row.id === item.id ? { ...row, vector_status: 'processing' } : row)),
+                    )
+                    try {
+                      const next = await vectorizeDocument(item.id)
+                      setMine((current) => current.map((row) => (row.id === next.id ? { ...row, ...next } : row)))
+                    } catch {
+                      setMine((current) =>
+                        current.map((row) => (row.id === item.id ? { ...row, vector_status: 'failed' } : row)),
+                      )
+                    } finally {
+                      setVectorizingId(null)
+                    }
+                  }}
+                >
+                  <img
+                    src="/kb/vectorize.svg"
+                    alt=""
+                    className={`h-5 w-5 ${vectorizingId === item.id ? 'animate-spin' : ''}`}
+                  />
+                  {vectorizingId === item.id && (
+                    <span className="text-xs text-[#6f675f]">{t('vector_processing')}</span>
+                  )}
+                </button>
+              )}
             </div>
           </li>
         ))}
@@ -276,12 +314,13 @@ export function AccountPage({ onHome }: { onHome: () => void }) {
               const category = String(data.get('category') ?? '')
               const isPublic = data.get('visible') === '1'
               const summary = String(data.get('summary') ?? '')
+              const vectorize = data.get('vectorize') === '1'
               const total = files.reduce((sum, file) => sum + file.size, 0) || 1
               let sent = 0
               setProgress(0)
               try {
                 for (const file of files) {
-                  await uploadDocument(file, category, isPublic, summary, (loaded) => {
+                  await uploadDocument(file, category, isPublic, summary, vectorize, (loaded) => {
                     setProgress(Math.min(100, Math.round(((sent + loaded) / total) * 100)))
                   })
                   sent += file.size
@@ -313,6 +352,10 @@ export function AccountPage({ onHome }: { onHome: () => void }) {
                 </label>
               </div>
             </fieldset>
+            <label className="mt-8 pointer flex items-center gap-2 text-sm">
+              <input type="checkbox" name="vectorize" value="1" />
+              {t('vectorize')}
+            </label>
             <label className="mt-8 block text-sm" htmlFor="category">
               {t('category')}
             </label>

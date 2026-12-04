@@ -5,6 +5,7 @@ import { SiteHeader } from '@/components/header'
 import { useI18n } from '@/components/i18n'
 import { Notice } from '@/components/notice'
 import { AccountPage } from '@/pages/account/AccountPage'
+import { ChatWidget } from '@/pages/chat/ChatPage'
 import { DetailPage } from '@/pages/detail/DetailPage'
 import { HomePage } from '@/pages/home/HomePage'
 import { LoginPage } from '@/pages/login/LoginPage'
@@ -59,6 +60,7 @@ function App() {
             <HomePage onOpen={(id) => go(`/doc/${id}`)} />
           )}
         </div>
+        <ChatWidget />
       </div>
     ) : null
 

@@ -9,3 +9,5 @@ __pycache__/
 .DS_Store
 deploy/
 deploy.env.example
+backend/chroma/
+backend/uploads/

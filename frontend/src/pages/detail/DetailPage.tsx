@@ -28,7 +28,7 @@ function TopButton() {
           parent = parent.parentElement
         }
       }}
-      className="pointer fixed right-6 bottom-6 z-20 flex h-10 w-10 items-center justify-center rounded-full bg-white shadow-[0_8px_24px_rgba(36,31,27,0.12)]"
+      className="pointer fixed right-6 bottom-20 z-20 flex h-10 w-10 items-center justify-center rounded-full bg-white shadow-[0_8px_24px_rgba(36,31,27,0.12)]"
     >
       <img src="/kb/topping.svg" alt="" className="h-5 w-5" />
     </button>

@@ -5,10 +5,10 @@ import { showNotice } from '@/components/notice'
 
 const BASE_URL = import.meta.env.VITE_API_BASE_URL ?? '/api'
 
-type Options = RequestInit & { key?: string }
+type Options = RequestInit & { key?: string; silent?: boolean }
 
 export async function request<T>(path: string, options?: Options): Promise<T> {
-  const { key, headers, ...init } = options ?? {}
+  const { key, silent, headers, ...init } = options ?? {}
   const method = (init.method ?? 'GET').toUpperCase()
   let res: Response
   try {
@@ -38,7 +38,7 @@ export async function request<T>(path: string, options?: Options): Promise<T> {
     showNotice('error', text)
     throw new Error(text)
   }
-  if (method !== 'GET') showNotice('success', noticeText(true, method, key))
+  if (method !== 'GET' && !silent) showNotice('success', noticeText(true, method, key))
   if (res.status === 204) return undefined as T
   return (await res.json()) as T
 }

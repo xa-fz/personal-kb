@@ -2,6 +2,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import text
 
 from app.api.router import api_router
 from app.core.config import settings
@@ -15,6 +16,12 @@ from app.models.document import Document
 async def lifespan(app: FastAPI):
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        await conn.execute(
+            text(
+                "ALTER TABLE documents ADD COLUMN IF NOT EXISTS "
+                "vector_status VARCHAR(32) NOT NULL DEFAULT 'none'"
+            )
+        )
     yield
 
 app = FastAPI(title=settings.app_name, debug=settings.debug, lifespan=lifespan)
