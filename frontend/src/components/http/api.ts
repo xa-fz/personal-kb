@@ -54,6 +54,13 @@ export function updateDocument(id: number, category: string, isPublic: boolean, 
   })
 }
 
+export function deleteDocument(id: number) {
+  return request<void>(`/documents/files/${id}`, {
+    method: 'DELETE',
+    key: 'delete',
+  })
+}
+
 export function uploadDocument(
   file: File,
   category: string,
@@ -77,12 +84,27 @@ export function uploadDocument(
   }>('/documents/upload', body, onProgress, 'upload')
 }
 
-export function askLibrary(query: string) {
-  return request<{ answer: string; sources: { filename: string; text: string }[] }>('/chat', {
+export type ChatTurn = { q: string; answer: string; sources: { filename: string; text: string }[] }
+export type ChatSession = { id: number; title: string; turns: ChatTurn[]; updated_at: string }
+
+export function listChats() {
+  return request<ChatSession[]>('/chat/sessions')
+}
+
+export function createChat() {
+  return request<ChatSession>('/chat/sessions', { method: 'POST', silent: true })
+}
+
+export function deleteChat(id: number) {
+  return request<void>(`/chat/sessions/${id}`, { method: 'DELETE', silent: true })
+}
+
+export function askLibrary(query: string, chatId: number) {
+  return request<{ answer: string; sources: { filename: string; text: string }[]; chat: ChatSession }>('/chat', {
     method: 'POST',
     key: 'chat',
     silent: true,
-    body: JSON.stringify({ query }),
+    body: JSON.stringify({ query, chat_id: chatId }),
   })
 }
 

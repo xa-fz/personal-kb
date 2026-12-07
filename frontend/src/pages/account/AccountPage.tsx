@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 
 import { Empty } from '@/components/empty'
 import { DeleteIcon, FileIcon, FileTypeIcon, UploadIcon } from '@/components/icons'
-import { documentFile, listDocuments, updateDocument, uploadDocument, vectorizeDocument } from '@/components/http/api'
+import { deleteDocument, documentFile, listDocuments, updateDocument, uploadDocument, vectorizeDocument } from '@/components/http/api'
 import { noticeText, useI18n } from '@/components/i18n'
 import { fieldClass } from '@/components/LibraryShell'
 import { Modal } from '@/components/modal'
@@ -101,6 +101,7 @@ export function AccountPage({ onHome }: { onHome: () => void }) {
   const [files, setFiles] = useState<File[]>([])
   const [preview, setPreview] = useState<{ filename: string; url: string } | null>(null)
   const [edit, setEdit] = useState<(typeof mine)[number] | null>(null)
+  const [remove, setRemove] = useState<(typeof mine)[number] | null>(null)
   const [progress, setProgress] = useState<number | null>(null)
   const [vectorizingId, setVectorizingId] = useState<number | null>(null)
   const sending = useRef(false)
@@ -179,7 +180,13 @@ export function AccountPage({ onHome }: { onHome: () => void }) {
               <button type="button" title={t('edit')} aria-label={t('edit')} onClick={() => setEdit(item)} className="pointer rounded-full p-1.5 hover:bg-[#f3efe6]">
                 <img src="/kb/edit.svg" alt="" className="h-5 w-5" />
               </button>
-              <button type="button" title={t('delete')} aria-label={t('delete')} className="pointer rounded-full p-1.5 hover:bg-[#f3efe6]">
+              <button
+                type="button"
+                title={t('delete')}
+                aria-label={t('delete')}
+                className="pointer rounded-full p-1.5 hover:bg-[#f3efe6]"
+                onClick={() => setRemove(item)}
+              >
                 <DeleteIcon />
               </button>
               {item.vector_status === 'ready' ? (
@@ -234,6 +241,31 @@ export function AccountPage({ onHome }: { onHome: () => void }) {
           }}
         >
           <FilePreview filename={preview.filename} url={preview.url} />
+        </Modal>
+      )}
+      {remove && (
+        <Modal compact title={`${t('delete')} ${remove.filename}`} hint={remove.filename} onClose={() => setRemove(null)}>
+          <p className="text-sm leading-6 text-[#6f675f]">{t('delete_confirm')}</p>
+          <div className="mt-6 flex shrink-0 gap-3">
+            <button type="button" onClick={() => setRemove(null)} className="pointer flex-1 border border-[#241f1b] py-3 text-sm">
+              {t('cancel')}
+            </button>
+            <button
+              type="button"
+              className="pointer flex-1 bg-[#241f1b] py-3 text-sm text-[#f3efe6]"
+              onClick={async () => {
+                try {
+                  await deleteDocument(remove.id)
+                  setMine((current) => current.filter((row) => row.id !== remove.id))
+                  setRemove(null)
+                } catch {
+                  return
+                }
+              }}
+            >
+              {t('delete')}
+            </button>
+          </div>
         </Modal>
       )}
       {edit && (

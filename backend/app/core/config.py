@@ -19,7 +19,7 @@ class Settings(BaseSettings):
 
     jwt_secret: str = "change-me"
     jwt_expire_minutes: int = 60 * 24 * 7 # 7 days
-    
+
     chroma_dir: str = "chroma"
     deepseek_api_key: str = ""
     deepseek_base_url: str = "https://api.deepseek.com"

@@ -15,6 +15,10 @@ def _collection():
         embedding_function=DefaultEmbeddingFunction(),
     )
 
+def delete_chunks(doc_id: int) -> None:
+    _collection().delete(where={"doc_id": doc_id})
+
+
 # 写入向量库
 def upsert_chunks(doc_id: int, chunks: list[str]) -> None:
     col = _collection()
@@ -26,7 +30,7 @@ def upsert_chunks(doc_id: int, chunks: list[str]) -> None:
     print(f"[rag] upsert done doc={doc_id}")
 
 # 在指定文档里查相近片段，返回 (doc_id, 原文)
-def search(query: str, doc_ids: list[int], k: int = 4) -> list[tuple[int, str]]:
+def search(query: str, doc_ids: list[int], k: int = 3) -> list[tuple[int, str]]:
     if not doc_ids:
         return []
     col = _collection()

@@ -12,6 +12,7 @@ from app.core.db import get_db
 from app.models.document import Document
 from app.models.user import User
 from app.rag import index_document
+from app.rag.store import delete_chunks
 
 router = APIRouter()
 MAX_BYTES = 20 * 1024 * 1024
@@ -127,9 +128,14 @@ async def delete(file_id: int, owner_id: int = Depends(user_id), session: AsyncS
     if row.owner_id != owner_id:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="FORBIDDEN")
     stored_name = row.stored_name
+    doc_id = row.id
     await session.delete(row)
     await session.commit()
     (Path(settings.upload_dir) / stored_name).unlink(missing_ok=True)
+    try:
+        await asyncio.to_thread(delete_chunks, doc_id)
+    except Exception:
+        pass
 
 @router.get("/files/{file_id}")
 async def read_file(file_id: int, owner_id: int = Depends(user_id), session: AsyncSession = Depends(get_db)):

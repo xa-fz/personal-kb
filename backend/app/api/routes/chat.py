@@ -1,4 +1,5 @@
 import asyncio
+from datetime import datetime
 
 from fastapi import APIRouter, Body, Depends, HTTPException, status
 from langchain_openai import ChatOpenAI
@@ -8,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import user_id
 from app.core.config import settings
 from app.core.db import get_db
+from app.models.chat import Chat
 from app.models.document import Document
 from app.rag.store import search
 
@@ -26,7 +28,7 @@ def _answer(query: str, sources: list[tuple[str, str]]) -> str:
         [
             (
                 "system",
-                "你是个人文档库的助手。只根据给出的资料回答。资料里没有的，就说这些文件里没有提到，不要补充资料以外的内容。用提问所用的语言回答，简洁一些。",
+                "你是个人文档库的助手。只根据给出的资料回答。资料里没有的，就说这些文件里没有提到，不要补充资料以外的内容，需要有效区别内容差距过大的文档，这类文档可以忽略，只回答问题相关的内容。用提问所用的语言回答，简洁一些。",
             ),
             ("human", f"资料：\n{context}\n\n问题：{query}"),
         ]
@@ -35,15 +37,60 @@ def _answer(query: str, sources: list[tuple[str, str]]) -> str:
     return content if isinstance(content, str) else str(content)
 
 
+def _chat_payload(row: Chat) -> dict:
+    return {
+        "id": row.id,
+        "title": row.title,
+        "turns": row.turns,
+        "updated_at": row.updated_at,
+    }
+
+
+@router.get("/sessions")
+async def list_sessions(owner_id: int = Depends(user_id), session: AsyncSession = Depends(get_db)):
+    result = await session.execute(
+        select(Chat).where(Chat.owner_id == owner_id).order_by(Chat.updated_at.desc())
+    )
+    return [_chat_payload(row) for row in result.scalars().all()]
+
+
+@router.post("/sessions", status_code=status.HTTP_201_CREATED)
+async def create_session(owner_id: int = Depends(user_id), session: AsyncSession = Depends(get_db)):
+    row = Chat(owner_id=owner_id, title="", turns=[])
+    session.add(row)
+    await session.commit()
+    await session.refresh(row)
+    return _chat_payload(row)
+
+
+@router.delete("/sessions/{chat_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_session(
+    chat_id: int,
+    owner_id: int = Depends(user_id),
+    session: AsyncSession = Depends(get_db),
+):
+    result = await session.execute(select(Chat).where(Chat.id == chat_id, Chat.owner_id == owner_id))
+    row = result.scalar_one_or_none()
+    if row is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="NOT_FOUND")
+    await session.delete(row)
+    await session.commit()
+
+
 @router.post("")
 async def ask(
-    query: str = Body(embed=True),
+    query: str = Body(),
+    chat_id: int = Body(),
     owner_id: int = Depends(user_id),
     session: AsyncSession = Depends(get_db),
 ):
     text = query.strip()
     if not text:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="EMPTY_QUERY")
+    result = await session.execute(select(Chat).where(Chat.id == chat_id, Chat.owner_id == owner_id))
+    chat = result.scalar_one_or_none()
+    if chat is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="NOT_FOUND")
     result = await session.execute(
         select(Document).where(
             or_(Document.owner_id == owner_id, Document.is_public.is_(True)),
@@ -57,13 +104,20 @@ async def ask(
     except Exception:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="CHAT_UNAVAILABLE")
     sources = [(names[doc_id], chunk) for doc_id, chunk in hits if doc_id in names]
+    source_rows = [{"filename": name, "text": chunk} for name, chunk in sources]
     if not sources:
-        return {"answer": "", "sources": []}
-    try:
-        answer = await asyncio.to_thread(_answer, text, sources)
-    except Exception:
-        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="CHAT_UNAVAILABLE")
-    return {
-        "answer": answer,
-        "sources": [{"filename": name, "text": chunk} for name, chunk in sources],
-    }
+        answer = ""
+    else:
+        try:
+            answer = await asyncio.to_thread(_answer, text, sources)
+        except Exception:
+            raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="CHAT_UNAVAILABLE")
+    turns = list(chat.turns)
+    turns.append({"q": text, "answer": answer, "sources": source_rows})
+    chat.turns = turns
+    if not chat.title:
+        chat.title = text[:24]
+    chat.updated_at = datetime.now()
+    await session.commit()
+    await session.refresh(chat)
+    return {"answer": answer, "sources": source_rows, "chat": _chat_payload(chat)}
