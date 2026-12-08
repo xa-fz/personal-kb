@@ -175,17 +175,49 @@ export function ChatWidget() {
                     ),
                   )
                   try {
-                    const res = await askLibrary(q, activeId)
-                    setSessions((current) => {
-                      const rest = current.filter((session) => session.id !== res.chat.id)
-                      return [res.chat, ...rest].sort((a, b) => (a.updated_at < b.updated_at ? 1 : -1))
+                    await askLibrary(q, activeId, (event) => {
+                      if (event.type === 'sources' && event.sources) {
+                        setSessions((current) =>
+                          current.map((session) => {
+                            if (session.id !== activeId) return session
+                            const nextTurns = [...session.turns]
+                            nextTurns[nextTurns.length - 1] = { ...nextTurns[nextTurns.length - 1], sources: event.sources ?? [] }
+                            return { ...session, turns: nextTurns }
+                          }),
+                        )
+                        return
+                      }
+                      if (event.type === 'token' && event.text) {
+                        setSessions((current) =>
+                          current.map((session) => {
+                            if (session.id !== activeId) return session
+                            const nextTurns = [...session.turns]
+                            const last = nextTurns[nextTurns.length - 1]
+                            nextTurns[nextTurns.length - 1] = { ...last, answer: last.answer + event.text }
+                            return { ...session, turns: nextTurns }
+                          }),
+                        )
+                        return
+                      }
+                      if (event.type === 'done' && event.chat) {
+                        setSessions((current) => {
+                          const rest = current.filter((session) => session.id !== event.chat!.id)
+                          return [event.chat!, ...rest].sort((a, b) => (a.updated_at < b.updated_at ? 1 : -1))
+                        })
+                        return
+                      }
+                      if (event.type === 'error') throw new Error(event.detail || 'CHAT_UNAVAILABLE')
                     })
                   } catch {
                     setSessions((current) =>
                       current.map((session) => {
                         if (session.id !== activeId) return session
                         const nextTurns = [...session.turns]
-                        nextTurns[nextTurns.length - 1] = { q, answer: t('chat_unavailable'), sources: [] }
+                        nextTurns[nextTurns.length - 1] = {
+                          q,
+                          answer: nextTurns[nextTurns.length - 1]?.answer || t('chat_unavailable'),
+                          sources: nextTurns[nextTurns.length - 1]?.sources ?? [],
+                        }
                         return { ...session, turns: nextTurns }
                       }),
                     )

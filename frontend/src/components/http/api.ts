@@ -99,13 +99,34 @@ export function deleteChat(id: number) {
   return request<void>(`/chat/sessions/${id}`, { method: 'DELETE', silent: true })
 }
 
-export function askLibrary(query: string, chatId: number) {
-  return request<{ answer: string; sources: { filename: string; text: string }[]; chat: ChatSession }>('/chat', {
+export async function askLibrary(
+  query: string,
+  chatId: number,
+  onEvent: (event: { type: string; text?: string; sources?: ChatTurn['sources']; chat?: ChatSession; detail?: string }) => void,
+) {
+  const base = import.meta.env.VITE_API_BASE_URL ?? '/api'
+  const res = await fetch(`${base}/chat`, {
     method: 'POST',
-    key: 'chat',
-    silent: true,
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ query, chat_id: chatId }),
   })
+  if (!res.ok || !res.body) throw new Error('CHAT_UNAVAILABLE')
+  const reader = res.body.getReader()
+  const decoder = new TextDecoder()
+  let buf = ''
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) break
+    buf += decoder.decode(value, { stream: true })
+    const chunks = buf.split('\n\n')
+    buf = chunks.pop() ?? ''
+    for (const chunk of chunks) {
+      const line = chunk.split('\n').find((item) => item.startsWith('data: '))
+      if (!line) continue
+      onEvent(JSON.parse(line.slice(6)) as { type: string; text?: string; sources?: ChatTurn['sources']; chat?: ChatSession; detail?: string })
+    }
+  }
 }
 
 export function vectorizeDocument(id: number) {

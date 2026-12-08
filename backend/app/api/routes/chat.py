@@ -1,7 +1,9 @@
 import asyncio
+import json
 from datetime import datetime
 
 from fastapi import APIRouter, Body, Depends, HTTPException, status
+from fastapi.responses import StreamingResponse
 from langchain_openai import ChatOpenAI
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -16,34 +18,17 @@ from app.rag.store import search
 router = APIRouter()
 
 
-def _answer(query: str, sources: list[tuple[str, str]]) -> str:
-    context = "\n\n".join(f"[{name}]\n{text}" for name, text in sources)
-    llm = ChatOpenAI(
-        model="deepseek-chat",
-        openai_api_key=settings.deepseek_api_key,
-        openai_api_base=settings.deepseek_base_url,
-        temperature=0,
-    )
-    message = llm.invoke(
-        [
-            (
-                "system",
-                "你是个人文档库的助手。只根据给出的资料回答。资料里没有的，就说这些文件里没有提到，不要补充资料以外的内容，需要有效区别内容差距过大的文档，这类文档可以忽略，只回答问题相关的内容。用提问所用的语言回答，简洁一些。",
-            ),
-            ("human", f"资料：\n{context}\n\n问题：{query}"),
-        ]
-    )
-    content = message.content
-    return content if isinstance(content, str) else str(content)
-
-
 def _chat_payload(row: Chat) -> dict:
     return {
         "id": row.id,
         "title": row.title,
         "turns": row.turns,
-        "updated_at": row.updated_at,
+        "updated_at": row.updated_at.isoformat() if row.updated_at else None,
     }
+
+
+def _sse(payload: dict) -> str:
+    return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
 
 
 @router.get("/sessions")
@@ -105,19 +90,44 @@ async def ask(
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="CHAT_UNAVAILABLE")
     sources = [(names[doc_id], chunk) for doc_id, chunk in hits if doc_id in names]
     source_rows = [{"filename": name, "text": chunk} for name, chunk in sources]
-    if not sources:
-        answer = ""
-    else:
-        try:
-            answer = await asyncio.to_thread(_answer, text, sources)
-        except Exception:
-            raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="CHAT_UNAVAILABLE")
-    turns = list(chat.turns)
-    turns.append({"q": text, "answer": answer, "sources": source_rows})
-    chat.turns = turns
-    if not chat.title:
-        chat.title = text[:24]
-    chat.updated_at = datetime.now()
-    await session.commit()
-    await session.refresh(chat)
-    return {"answer": answer, "sources": source_rows, "chat": _chat_payload(chat)}
+
+    async def events():
+        yield _sse({"type": "sources", "sources": source_rows})
+        parts: list[str] = []
+        if sources:
+            try:
+                llm = ChatOpenAI(
+                    model="deepseek-chat",
+                    openai_api_key=settings.deepseek_api_key,
+                    openai_api_base=settings.deepseek_base_url,
+                    temperature=0,
+                )
+                context = "\n\n".join(f"[{name}]\n{chunk}" for name, chunk in sources)
+                async for chunk in llm.astream(
+                    [
+                        (
+                            "system",
+                            "你是个人文档库的助手。只根据给出的资料回答。资料里没有的，就说这些文件里没有提到，不要补充资料以外的内容，需要有效区别内容差距过大的文档，这类文档可以忽略，只回答问题相关的内容。用提问所用的语言回答，简洁一些。",
+                        ),
+                        ("human", f"资料：\n{context}\n\n问题：{text}"),
+                    ]
+                ):
+                    piece = chunk.content if isinstance(chunk.content, str) else ""
+                    if piece:
+                        parts.append(piece)
+                        yield _sse({"type": "token", "text": piece})
+            except Exception:
+                yield _sse({"type": "error", "detail": "CHAT_UNAVAILABLE"})
+                return
+        answer = "".join(parts)
+        turns = list(chat.turns)
+        turns.append({"q": text, "answer": answer, "sources": source_rows})
+        chat.turns = turns
+        if not chat.title:
+            chat.title = text[:24]
+        chat.updated_at = datetime.now()
+        await session.commit()
+        await session.refresh(chat)
+        yield _sse({"type": "done", "chat": _chat_payload(chat)})
+
+    return StreamingResponse(events(), media_type="text/event-stream")
